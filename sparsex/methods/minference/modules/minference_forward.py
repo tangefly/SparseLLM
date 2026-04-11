@@ -13,7 +13,7 @@ from transformers.utils import is_flash_attn_2_available
 from transformers.models.llama.modeling_llama import repeat_kv
 
 from ..ops.block_sparse_flash_attention import block_sparse_attention
-from ..ops.pit_sparse_flash_attention_v2 import vertical_slash_sparse_attention
+from ..ops.pit_sparse_flash_attention import vertical_slash_sparse_attention
 from ..ops.streaming_kernel import streaming_forward
 
 try:
