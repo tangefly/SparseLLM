@@ -11,6 +11,15 @@ from transformers.models.llama.modeling_llama import apply_rotary_pos_emb, repea
 from ..modules.leank import leank_forward
 from ..modules.minference_forward import minference_prefill_forward
 
+prefill_forwards = {  # None = use flash attention
+    "dense": None,
+    "minference": minference_prefill_forward
+}
+
+decoding_forwards = {
+    "dense": None,
+}
+
 def attn_forward(
     self,
     hidden_states: torch.Tensor,
@@ -224,13 +233,3 @@ def attn_forward(
     if "is_transformers_v448_or_later" in self.__dict__:
         return attn_output, attn_weights
     return attn_output, attn_weights, past_key_value
-
-
-prefill_forwards = {  # None = use flash attention
-    "dense": None,
-    "minference": minference_prefill_forward
-}
-
-decoding_forwards = {
-    "dense": None,
-}

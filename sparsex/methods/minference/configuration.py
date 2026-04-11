@@ -1,43 +1,18 @@
 # Copyright (c) 2024-2025 Microsoft
 # Licensed under The MIT License [see LICENSE for details]
 
-from .configs.model2path import LEANKPATNS, MODEL2PATH
-
+from .configs.model2path import MODEL2PATH
 
 class MInferenceConfig:
     MINFERENCE_ATTENTION_TYPES = [
-        "minference",
-        "vllm_minference",
-        "tri_mix_minference",
+        "minference"
     ]
     OTHER_ATTENTION_TYPES = [
         # original implement
-        "hf",
-        "vllm",
-        # our custom implement
-        "dense",
-        "static",  # minference w/ static
-        "dilated1",
-        "dilated2",
-        "a_shape",
-        "tri_shape",
-        "vllm_a_shape",
-        "vllm_tri_shape",
-        "inf_llm",
-        "flexprefill",
-        "vllm_flexprefill",
-        "xattention",
-        "tri_mix",
+        "hf"
     ]
     KV_TYPES = [
-        "dense",
-        "streamingllm",
-        "snapkv",
-        "pyramidkv",
-        "quest",
-        "retr_attn",
-        "kivi",
-        "leank",
+        "dense"
     ]
 
     def __init__(
@@ -61,9 +36,9 @@ class MInferenceConfig:
         assert (
             kv_type in self.KV_TYPES
         ), f"The kv_type {kv_type} you specified is not supported."
-        print(
-            f"<---- MInference Config Detail ----> attn_type {attn_type}, kv_type {kv_type}"
-        )
+        # print(
+        #     f"<---- MInference Config Detail ----> attn_type {attn_type}, kv_type {kv_type}"
+        # )
         self.attn_type = attn_type
         model_name = model_name.split("/")[-1]
         self.config_path = self.update_config_path(config_path, model_name)
@@ -79,9 +54,6 @@ class MInferenceConfig:
             "config_path": config_path,
             **attn_kwargs,
         }
-        if kv_type == "leank":
-            model_name = model_name.split("/")[-1]
-            self.leank_path = LEANKPATNS[model_name]
 
     def update_config_path(self, config_path: str = None, model_name: str = None):
         if self.attn_type in self.OTHER_ATTENTION_TYPES:

@@ -7,28 +7,15 @@ import torch
 import triton
 import triton.language as tl
 
-from sparse_attn import convert_vertical_slash_indexes
-
 try:
+    from sparse_attn import convert_vertical_slash_indexes
     from sparse_attn import sparse_attn_func
-except:
-    try:
-        from vllm_flash_attn import sparse_attn_func
-    except:
-        print("To benefit from fast kernel implementations, we recommend installing SGLang or vllm.")
-        sparse_attn_func = None
+except ImportError as e:
+    raise ImportError(
+        "sparse_attn is required but not installed. Please install it first. (https://github.com/tangefly/sparse-attention)"
+    ) from e 
 
-try:
-    from sgl_kernel.sparse_flash_attn import (
-        convert_vertical_slash_indexes as convert_vertical_slash_indexes_opt,
-    )
-except:
-    try:
-        from vllm._custom_ops import (
-            convert_vertical_slash_indexes as convert_vertical_slash_indexes_opt,
-        )
-    except:
-        convert_vertical_slash_indexes_opt = None
+convert_vertical_slash_indexes_opt = None
 
 # @triton.autotune(
 #    configs=[
