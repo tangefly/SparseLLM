@@ -23,20 +23,15 @@ except:
     LlamaFlashAttention2 = None
 
 from .modules.forward import attn_forward, decoding_forwards, prefill_forwards
-from .modules.inf_llm import InfLLMGenerator, inf_llm_forward
-from .modules.kvcompression import (
-    method_to_cache_obj,
-    prepare_inputs_for_generation_kvcompression,
-)
+
 from .modules.minference_forward import (
     gather_last_q_vertical_slash_topk_v4,
     init_minference_parameters,
-    kvcompress_forward,
     minference_forward,
     minference_kv_cache_cpu_forward,
 )
-from .ops.streaming_kernel import stream_llm_forward
-from .utils import causal_model_forward, glm_forward, prepare_input, update_kwargs
+
+from .utils import glm_forward
 
 KV_CACHE_CPU_DEVICE = "cpu"
 
@@ -207,9 +202,7 @@ def apply_rotary_pos_emb_glm4(
 
 
 ATTN_FORWRAD = {
-    "a_shape": stream_llm_forward,
     "minference": minference_forward,
-    "inf_llm": inf_llm_forward,
 }
 
 
@@ -455,22 +448,6 @@ def prepare_inputs_for_generation(
         }
     )
     return model_inputs
-
-
-def prepare_cache(method: str, config):
-    cache_obj: Cache = method_to_cache_obj[method]
-
-    def _prepare_cache_for_generation(
-        self, generation_config, model_kwargs: Dict, *args, **kwargs
-    ) -> bool:
-        """
-        Prepares the cache for generation (if applicable), given `generate`'s paramaterization. If a cache is
-        instantiated, writes it to `model_kwargs`, under the name expected by the model.
-        """
-        config.num_layers = self.config.num_hidden_layers
-        model_kwargs["past_key_values"] = cache_obj(config)
-
-    return _prepare_cache_for_generation
 
 
 def _prepare_decoder_attention_mask_inference(
@@ -828,26 +805,11 @@ def patch_glm_4_1m(model, config):
             ).__get__(m, Transformer)
 
     model.apply(update_module)
-    prepare_cache_func = prepare_cache(config.kv_type, config)
-    model._prepare_cache_for_generation = prepare_cache_func.__get__(
-        model, model.__class__
-    )
-    model.prepare_inputs_for_generation = prepare_input.__get__(model, model.__class__)
-    model._update_model_kwargs_for_generation = update_kwargs.__get__(
-        model, model.__class__
-    )
-    model.forward = causal_model_forward(model.forward).__get__(model, model.__class__)
-    prepare_inputs_func = prepare_inputs_for_generation_kvcompression(
-        config.kv_type, config, model.prepare_inputs_for_generation
-    )
-    model.prepare_inputs_for_generation = prepare_inputs_func.__get__(
-        model, model.__class__
-    )
-    print(f"Patched model for {config.attn_type} with {config.kv_type} ..")
+    print(f"Patched model for {config.attn_type} ..")
     return model
 
 
-def new_patch(model, config):
+def attention_patch(model, config):
     if model.__class__.__name__ == "ChatGLMForConditionalGeneration":
         model = patch_glm_4_1m(model, config)
         return model
@@ -877,18 +839,6 @@ def new_patch(model, config):
             m.forward = forward_llama_decoder_layer.__get__(m, DecoderLayer)
 
     model.apply(update_module)
-    prepare_cache_func = prepare_cache(config.kv_type, config)
-    model._prepare_cache_for_generation = prepare_cache_func.__get__(
-        model, model.__class__
-    )
-
-    prepare_inputs_func = prepare_inputs_for_generation_kvcompression(
-        config.kv_type, config, model.prepare_inputs_for_generation
-    )
-    model.prepare_inputs_for_generation = prepare_inputs_func.__get__(
-        model, model.__class__
-    )
-
     return model
 
 
@@ -983,62 +933,6 @@ def minference_patch_kv_cache_cpu(model):
 
     print("Patched model for MInference load KV Cache to CPU.")
     return model
-
-
-def minference_patch_with_kvcompress(model, config):
-    model = patch_glm_4_1m(model)
-
-    Attention = model.model.layers[0].self_attn.__class__
-    Model = model.model.__class__
-    DecoderLayer = model.model.layers[0].__class__
-
-    forward = kvcompress_forward(
-        Attention.forward, method=config.kv_type, config=config
-    )
-
-    def update_module(m):
-        if isinstance(m, Attention):
-            # if use minference with kvcompress, then patch with minference kernels
-            if config.attn_type in ["minference"]:
-                m.init_minference_parameters = init_minference_parameters.__get__(
-                    m, Attention
-                )
-                m.gather_last_q_vertical_slash_topk_v4 = (
-                    gather_last_q_vertical_slash_topk_v4.__get__(m, Attention)
-                )
-            if config.kv_type == "quest":
-                if LlamaFlashAttention2 is not None:
-                    m.flash_forward = types.MethodType(LlamaFlashAttention2.forward, m)
-                else:
-                    m.flash_forward = types.MethodType(LlamaAttention.forward, m)
-                m.token_budget = (
-                    1024 if not hasattr(m, "token_budget") else m.token_budget
-                )
-                m.chunk_size = 16 if not hasattr(m, "chunk_size") else m.chunk_size
-            m.forward = forward.__get__(m, Attention)
-
-    model.apply(update_module)
-    prepare_cache_func = prepare_cache(config.kv_type, config)
-    model._prepare_cache_for_generation = prepare_cache_func.__get__(
-        model, model.__class__
-    )
-
-    prepare_inputs_func = prepare_inputs_for_generation_kvcompression(
-        config.kv_type, config, model.prepare_inputs_for_generation
-    )
-    model.prepare_inputs_for_generation = prepare_inputs_func.__get__(
-        model, model.__class__
-    )
-
-    # model.model._use_sdpa = False
-    # model.model._prepare_decoder_attention_mask = (
-    #     _prepare_decoder_attention_mask_inference.__get__(
-    #         model.model, model.model.__class__
-    #     )
-    # )
-    print(f"Patched model for minference with {config.kv_type} ..")
-    return model
-
 
 def minference_patch_vllm_tp(self, config_file, patch_config):
     self.model_runner.model.apply(

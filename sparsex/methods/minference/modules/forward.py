@@ -8,16 +8,8 @@ from transformers.cache_utils import Cache
 from transformers.modeling_flash_attention_utils import _flash_attention_forward
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb, repeat_kv
 
-from ..modules.flexprefill import flexprefill_forward
-from ..modules.kivi import kivi_forward
 from ..modules.leank import leank_forward
 from ..modules.minference_forward import minference_prefill_forward
-from ..modules.quest import quest_decode_kernel
-from ..modules.retr_attn import retr_attn
-from ..modules.tri_mix import tri_mix_forward, tri_mix_minference_forward
-from ..modules.xattention import xattention_forward
-from ..ops.streaming_kernel import a_shape_kernel, tri_shape_kernel
-
 
 def attn_forward(
     self,
@@ -236,22 +228,9 @@ def attn_forward(
 
 prefill_forwards = {  # None = use flash attention
     "dense": None,
-    "a_shape": a_shape_kernel,
-    "tri_shape": tri_shape_kernel,
-    "minference": minference_prefill_forward,
-    "flexprefill": flexprefill_forward,
-    "xattention": xattention_forward,
-    "tri_mix": tri_mix_forward,
-    "tri_mix_minference": tri_mix_minference_forward,
+    "minference": minference_prefill_forward
 }
 
 decoding_forwards = {
     "dense": None,
-    "snapkv": None,
-    "pyramidkv": None,
-    "quest": quest_decode_kernel,
-    "streamingllm": None,
-    "retr_attn": retr_attn,
-    "kivi": kivi_forward,
-    "leank": leank_forward,
 }
