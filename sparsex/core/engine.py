@@ -1,43 +1,51 @@
-from methods import MInference
-from transformers import pipeline
-from transformers import AutoTokenizer
+import torch
+
+from .mapping import SUPPORT_ATTENTION_TYPE, FUNCTION_MAPPING
 
 class InferEngine:
     def __init__(
         self,
         model_name: str = None,
+        attn_type: str = None,
+        device: str = "cuda",
         **kwargs,
     ):
         self.model_name = model_name
+        self.attn_type = attn_type
+        self.device = device
+
+        self.model, self.tokenizer = self.get_model(self.model_name, self.attn_type)
+    
+    def get_model(self, model_name: str, attn_type: str):
+        if self.attn_type not in SUPPORT_ATTENTION_TYPE:
+            raise ValueError(f"{self.attn_type} is not supported now!")
+        model, tokenizer = FUNCTION_MAPPING[attn_type](model_name)
+        model = model.to(self.device)
+
+        return model, tokenizer
 
     def chat(self, prompt: str) -> str:
-        tokenizer = AutoTokenizer.from_pretrained(self.model_name)
 
         messages = [
             {"role": "user", "content": prompt},
         ]
 
-        prompt = tokenizer.apply_chat_template(
+        inputs = self.tokenizer.apply_chat_template(
             messages,
-            tokenize=False,
+            return_tensors="pt",
             add_generation_prompt=True
         )
+        
+        inputs = inputs.to(self.model.device)
 
-        pipe = pipeline("text-generation", model=self.model_name, torch_dtype="auto", device_map="auto")
-
-        minference_patch = MInference(
-            attn_type="minference",   # 默认 sparse 方法
-            model_name=self.model_name
+        outputs = self.model.generate(
+            inputs,
+            max_new_tokens=512
         )
 
-        pipe.model = minference_patch(pipe.model)
-
-        output = pipe(
-            prompt,
-            max_new_tokens=2048,
-            do_sample=False
+        response = self.tokenizer.decode(
+            outputs[0],
+            skip_special_tokens=True
         )
 
-        output = output[0]["generated_text"]
-
-        return output
+        return response
