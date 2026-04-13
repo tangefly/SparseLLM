@@ -9,28 +9,27 @@ from transformers.modeling_flash_attention_utils import _flash_attention_forward
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb, repeat_kv
 
 from ..modules.minference_forward import minference_prefill_forward
+from ..models import qwen2_attn_forward
 
-prefill_forwards = {  # None = use flash attention
+PREFILL_MAPPING = {  # None = use flash attention
     "dense": None,
     "minference": minference_prefill_forward
 }
 
-decoding_forwards = {
-    "dense": None,
+FORWARD_MAPPING = {
+    "qwen2": qwen2_attn_forward
 }
 
 def attn_forward(
     self,
     hidden_states: torch.Tensor,
+    position_embeddings: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
     attention_mask: Optional[torch.LongTensor] = None,
+    past_key_value: Cache = None,
+    cache_position: Optional[torch.LongTensor] = None,
     position_ids: Optional[torch.LongTensor] = None,
     output_attentions: bool = False,
     use_cache: bool = False,
-    cache_position: Optional[torch.LongTensor] = None,
-    position_embeddings: Optional[
-        Tuple[torch.Tensor, torch.Tensor]
-    ] = None,  # will become mandatory in v4.46
-    past_key_value: Cache = None,
     prefill_forward=None,
     decoding_forward=None,
     customized_rope_func=None,

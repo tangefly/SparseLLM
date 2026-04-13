@@ -40,7 +40,8 @@ class InferEngine:
 
         outputs = self.model.generate(
             inputs,
-            max_new_tokens=512
+            max_new_tokens=512,
+            # use_cache=False
         )
 
         response = self.tokenizer.decode(

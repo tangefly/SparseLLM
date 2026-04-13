@@ -2,14 +2,11 @@
 # Licensed under The MIT License [see LICENSE for details]
 
 import json
-import os
 
 from .configuration import MInferenceConfig
 from .patch import (
     attention_patch,
 )
-
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 class MInference:
     def __init__(

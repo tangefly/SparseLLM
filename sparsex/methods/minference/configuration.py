@@ -36,9 +36,6 @@ class MInferenceConfig:
         assert (
             kv_type in self.KV_TYPES
         ), f"The kv_type {kv_type} you specified is not supported."
-        # print(
-        #     f"<---- MInference Config Detail ----> attn_type {attn_type}, kv_type {kv_type}"
-        # )
         self.attn_type = attn_type
         model_name = model_name.split("/")[-1]
         self.config_path = self.update_config_path(config_path, model_name)
