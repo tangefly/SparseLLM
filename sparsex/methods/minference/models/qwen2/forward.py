@@ -5,6 +5,8 @@ from transformers.cache_utils import Cache
 from transformers.modeling_flash_attention_utils import _flash_attention_forward
 from transformers.models.qwen2.modeling_qwen2 import apply_rotary_pos_emb, repeat_kv
 
+from extras import is_pkg_version_ge
+
 def qwen2_attn_forward(
     self,
     hidden_states: torch.Tensor,
@@ -46,6 +48,10 @@ def qwen2_attn_forward(
 
     dropout_rate = self.attention_dropout if self.training else 0.0
 
+    flash_attention_kwargs = {}
+    if is_pkg_version_ge("transformers", "5.0.0"):
+        flash_attention_kwargs["attn_implementation"] = "flash_attention_2"
+
     if kvcache is None or q_len > 1:
     # if not use_cache or q_len == past_key_value.get_seq_length(self.layer_idx):  
         # use no cache or prefilling
@@ -79,6 +85,7 @@ def qwen2_attn_forward(
                 dropout=dropout_rate,
                 sliding_window=getattr(self, "sliding_window", None),
                 is_causal=self.is_causal,
+                **flash_attention_kwargs
             )
     else:  # decoding
         use_varlen = (q_len > 1)
@@ -92,6 +99,7 @@ def qwen2_attn_forward(
             dropout=dropout_rate,
             sliding_window=getattr(self, "sliding_window", None),
             is_causal=self.is_causal,
+            **flash_attention_kwargs
         )
 
     assert attn_output.size(1) == q_len

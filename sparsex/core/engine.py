@@ -1,5 +1,4 @@
-import torch
-
+from transformers.tokenization_utils_base import BatchEncoding
 from .mapping import SUPPORT_ATTENTION_TYPE, FUNCTION_MAPPING
 
 class InferEngine:
@@ -36,14 +35,19 @@ class InferEngine:
             add_generation_prompt=True
         )
         
-        inputs = inputs.to(self.model.device)
-
-        outputs = self.model.generate(
-            inputs,
-            max_new_tokens=512,
-            # use_cache=False
-        )
-
+        if isinstance(inputs, BatchEncoding):
+            inputs = {k: v.to(self.model.device) for k, v in inputs.items()}
+            outputs = self.model.generate(
+                **inputs,
+                max_new_tokens=512,
+            )
+        else:
+            inputs = inputs.to(self.model.device)
+            outputs = self.model.generate(
+                inputs,
+                max_new_tokens=512,
+            )
+        
         response = self.tokenizer.decode(
             outputs[0],
             skip_special_tokens=True

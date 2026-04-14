@@ -118,8 +118,7 @@ def attn_forward(
     if not use_cache or q_len == past_key_value.get_seq_length(
         self.layer_idx
     ):  # use no cache or prefilling
-        # if q_len != 1: # prefilling
-        if prefill_forward is not None:  # eg, a-shape/tri-shape/minference
+        if prefill_forward is not None:
             prefill_kwargs = {
                 "attention_mask": attention_mask,
                 "layer_idx": self.layer_idx,
