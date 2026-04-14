@@ -11,6 +11,7 @@ def qwen2_attn_forward(
     position_embeddings: tuple[torch.Tensor, torch.Tensor] = None,
     attention_mask: Optional[torch.Tensor] = None,
     past_key_value: Optional[Cache] = None,
+    past_key_values: Optional[Cache] = None,
     cache_position: Optional[torch.LongTensor] = None,
     position_ids: Optional[torch.LongTensor] = None,
     output_attentions: bool = False,
@@ -30,10 +31,11 @@ def qwen2_attn_forward(
     cos, sin = position_embeddings
     query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
 
-    if past_key_value is not None:
+    kvcache = past_key_values if past_key_values is not None else past_key_value
+    if kvcache is not None:
         # sin and cos are specific to RoPE models; cache_position needed for the static cache
         cache_kwargs = {"sin": sin, "cos": cos, "cache_position": cache_position}
-        key_states, value_states = past_key_value.update(key_states, value_states, self.layer_idx, cache_kwargs)
+        key_states, value_states = kvcache.update(key_states, value_states, self.layer_idx, cache_kwargs)
 
     # Use of GQA requires aligning the dimensions of Q, K, and V during computation.
     if query_states.size(1) != key_states.size(1):
@@ -44,7 +46,8 @@ def qwen2_attn_forward(
 
     dropout_rate = self.attention_dropout if self.training else 0.0
 
-    if not use_cache or q_len == past_key_value.get_seq_length(self.layer_idx):  
+    if kvcache is None or q_len > 1:
+    # if not use_cache or q_len == past_key_value.get_seq_length(self.layer_idx):  
         # use no cache or prefilling
         if prefill_forward is not None:
             prefill_kwargs = {
@@ -65,26 +68,27 @@ def qwen2_attn_forward(
 
         else:  # if not specified, use flash attention
             # [batch_size, q_len, num_heads, head_dim]
+            use_varlen = (q_len > 1)
             attn_output = _flash_attention_forward(
                 query_states.transpose(1, 2),
                 key_states.transpose(1, 2),
                 value_states.transpose(1, 2),
                 attention_mask,
                 q_len,
-                position_ids=position_ids,
+                position_ids=position_ids if use_varlen else None,
                 dropout=dropout_rate,
                 sliding_window=getattr(self, "sliding_window", None),
                 is_causal=self.is_causal,
             )
-
     else:  # decoding
+        use_varlen = (q_len > 1)
         attn_output = _flash_attention_forward(
             query_states.transpose(1, 2),
             key_states.transpose(1, 2),
             value_states.transpose(1, 2),
             attention_mask,
             q_len,
-            position_ids=position_ids,
+            position_ids=position_ids if use_varlen else None,
             dropout=dropout_rate,
             sliding_window=getattr(self, "sliding_window", None),
             is_causal=self.is_causal,
