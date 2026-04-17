@@ -296,7 +296,7 @@ def minference_forward():
                 with open(self.config_path, 'w') as json_file:
                     json.dump(config_list, json_file)
         else:
-            output =  flash_attn_func(query_states.transpose(1, 2), key_states.transpose(1, 2), value_states.transpose(1,2), 0.0, softmax_scale=None, causal=q_len != 1).view(bsz, query_states.size(1), q_len, self.head_dim)
+            output = flash_attn_func(query_states.transpose(1, 2), key_states.transpose(1, 2), value_states.transpose(1,2), 0.0, softmax_scale=None, causal=q_len != 1).view(bsz, query_states.size(1), q_len, self.head_dim)
         attn_output = output.transpose(1, 2).contiguous()
         attn_output = attn_output.reshape(bsz, q_len, self.num_heads * self.head_dim)
         attn_output = self.o_proj(attn_output)
@@ -373,8 +373,10 @@ def minference_prefill_forward(
         q = query_states[:, head, :, :].unsqueeze(1)
         k = key_states[:, head, :, :].unsqueeze(1)
         v = value_states[:, head, :, :].unsqueeze(1)
+
         if is_search and layer_idx >= len(config_list):
             new_config[head] = search_pattern(q, k, head)
+        
         if layer_idx >= starting_layer and not is_search:
             attn_output = minference_prefill_kernel(q, k, v, head, layer_idx, prefill_kwargs["attn_forward_config"])
         else:

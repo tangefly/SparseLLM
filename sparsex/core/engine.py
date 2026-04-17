@@ -7,18 +7,20 @@ class InferEngine:
         model_name: str = None,
         attn_type: str = None,
         device: str = "cuda",
+        attn_kwargs: dict = None,
         **kwargs,
     ):
         self.model_name = model_name
         self.attn_type = attn_type
         self.device = device
+        self.attn_kwargs = attn_kwargs
 
         self.model, self.tokenizer = self.get_model(self.model_name, self.attn_type)
     
     def get_model(self, model_name: str, attn_type: str):
         if self.attn_type not in SUPPORT_ATTENTION_TYPE:
             raise ValueError(f"{self.attn_type} is not supported now!")
-        model, tokenizer = FUNCTION_MAPPING[attn_type](model_name)
+        model, tokenizer = FUNCTION_MAPPING[attn_type](model_name, self.attn_kwargs)
         model = model.to(self.device)
 
         return model, tokenizer
