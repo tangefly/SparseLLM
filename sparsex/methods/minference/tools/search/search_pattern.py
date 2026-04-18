@@ -5,25 +5,20 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
-from typing import Any, List, Tuple
+import random
 
 import torch
 from args import parse_args
 from compute_scores import compute_scores
 from eval_utils import (
     DATA_NAME_TO_MAX_NEW_TOKENS,
-    check_benchmark_availability,
     create_prompt,
-    dump_jsonl,
     get_answer,
     load_data,
 )
 from tqdm import tqdm
 from transformers import (
-    AutoConfig,
-    AutoModelForCausalLM,
     AutoTokenizer,
     GenerationConfig,
 )
@@ -67,14 +62,6 @@ def get_pred(
     Truncate down to 128k then make inference.
     """
     input_tokens = truncate_by_tokens(input_text, tok, max_input_length)
-    if verbose:
-        print("# tokens:", len(input_tokens))
-        print("=============== Input ===============")
-        print(tok.decode(input_tokens[:200]))
-        print("...")
-        print(tok.decode(input_tokens[-200:]))
-        print("=====================================")
-
     input_tensors = {
         "input_ids": torch.tensor(input_tokens).unsqueeze(0).to(model.device)
     }
@@ -104,12 +91,11 @@ def load_model(
     kv_cache_cpu_device: str = "cpu",
     tensor_parallel_size: int = 1,
 ):
-    kwargs = {"is_search": True, "config_path": "best.jsonl"}
+    kwargs = {"is_search": True, "config_path": "/home/xiaoxunpeng/workplace/SparseX/sparsex/methods/minference/configs/Qwen3_8B_Think_40k_best_pattern.json"}
     model, tokenizer = minference_get_model(model_name, kwargs)
     model = model.to("cuda")
 
     return model, tokenizer
-
 
 if __name__ == "__main__":
     args = parse_args()
@@ -181,7 +167,10 @@ if __name__ == "__main__":
             with open(output_path) as f:
                 preds = [json.loads(ii) for ii in f.readlines()]
 
-        for i, eg in tqdm(enumerate(examples), total=len(examples), desc=f"Bench {data_name} ..."):
+        sample_num = 1
+        selected_sample = random.sample(examples, sample_num)
+
+        for i, eg in tqdm(enumerate(selected_sample), total=len(selected_sample), desc=f"Bench {data_name} ..."):
             if i < args.start_example_id or i < len(preds):
                 continue
             input_text = create_prompt(eg, data_name, real_model_name, args.data_dir)
@@ -201,22 +190,3 @@ if __name__ == "__main__":
                 generation_config=generation_config,
                 attn_type=args.attn_type,
             )
-            print("Ground Truth", get_answer(eg, data_name))
-            if args.verbose:
-                print(pred)
-            preds.append(
-                {
-                    "id": i,
-                    "prediction": pred,
-                    "ground_truth": get_answer(eg, data_name),
-                }
-            )
-            dump_jsonl(preds, output_path)
-            torch.cuda.empty_cache()
-
-        result_file_path = f"{real_model_name}_{args.attn_type}"
-        score = compute_scores(output_path, data_name, result_file_path)
-        results[data_name] = score
-
-    print("==== Results ====")
-    print(json.dumps(results, indent=2))

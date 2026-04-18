@@ -116,63 +116,59 @@ def search_pattern(q, k, head):
     def vertical_and_slash(vertical_size, slash_size):
         last_q = 64
         q_len = q.shape[2]
+        device = q.device
 
-        # 1. 选取最后 last_q 个 query
-        qk_idxs = torch.arange(q_len - last_q, q_len, device=q.device)
-
-        # 2. attention 计算
-        q_sel = q[:, :, qk_idxs, :]                         # [B, H, 64, D]
-        k_t = k.transpose(2, 3)                             # [B, H, D, N]
-
-        qk = torch.matmul(q_sel, k_t) / math.sqrt(head_dim)
+        # === qk ===
+        qk_idxs = torch.arange(q_len - last_q, q_len, device=device)
+        qk = torch.matmul(q[:, :, qk_idxs, :], k.transpose(2, 3)) / math.sqrt(head_dim)
         qk = qk + attention_mask[:, :, qk_idxs]
-
         qk = torch.nn.functional.softmax(qk, dim=-1, dtype=torch.float32)
 
-        # 3. vertical 选择
+        # === vertical ===
         vertical = qk.sum(-2, keepdim=True)
         vertical[..., :30] = torch.inf
+        vertical_topk = torch.topk(-vertical, q_len - vertical_size, dim=-1).indices
 
-        vertical_topk = torch.topk(
-            -vertical, q_len - vertical_size, dim=-1
-        ).indices  # 保持原逻辑
-
-        # 4. slash 计算
+        # === slash ===
         slash = sum_all_diagonal_matrix(qk)[..., :-last_q + 1]
         slash[..., -30:] = torch.inf
+        slash_indices = torch.topk(slash, slash_size, dim=-1).indices - (q_len - 1)
 
-        slash = torch.topk(slash, slash_size, dim=-1).indices - (q_len - 1)
+        # ======= 核心优化：无 broadcast、无 diag =======
+        slash_mask = torch.zeros((q_len, q_len), device=device, dtype=torch.bool)
 
-        # 5. 构造 slash mask（替代 spdiags + CPU 操作）
-        # offsets: [slash_size]
-        offsets = slash[0]
+        offsets = slash_indices.reshape(-1)
+        offsets = offsets[(offsets > -q_len) & (offsets < q_len)]
 
-        rows = torch.arange(q_len, device=q.device).unsqueeze(1)  # [q_len, 1]
-        cols = rows + offsets.unsqueeze(0)                        # [q_len, slash_size]
+        for d in offsets:  # ⚠️ 这里仍然是 loop，但已经是最优折中
+            if d >= 0:
+                i = torch.arange(0, q_len - d, device=device)
+                j = i + d
+            else:
+                j = torch.arange(0, q_len + d, device=device)
+                i = j - d
 
-        valid = (cols >= 0) & (cols < q_len)
+            slash_mask[i, j] = True
 
-        slash_mask = torch.zeros(q_len, q_len, device=q.device)
-        slash_mask[rows.expand_as(cols)[valid], cols[valid]] = 1
+        slash_mask = slash_mask.unsqueeze(0).unsqueeze(0).to(q.dtype)
 
-        slash_mask = slash_mask.unsqueeze(0).unsqueeze(0)  # 对齐 batch/head
-
-        # 6. 构造估计 attention mask
+        # === est_attn ===
         est_attn = torch.ones_like(attn_weights)
 
-        # scatter
-        est_attn.scatter_(3, vertical_topk, 0)
+        est_attn.scatter_(
+            3,
+            vertical_topk.expand_as(est_attn[:, :, :, :vertical_topk.shape[-1]]),
+            0,
+        )
 
         est_attn = est_attn + slash_mask
-        est_attn = (est_attn > 0).float()
+        est_attn = (est_attn > 0).to(q.dtype)
 
-        # causal mask
         est_attn = torch.tril(est_attn)
 
-        # 7. 应用 mask
+        # === 最终 ===
         attn_weights_x = attn_weights * est_attn
 
-        # 8. 输出
         pattern_score = (
             attn_weights_x[:, :, 2500:]
             .sum(-1)
@@ -186,7 +182,63 @@ def search_pattern(q, k, head):
 
         return pattern_score
 
-    
+    def vertical_and_slash_old(vertical_size, slash_size):
+        last_q = 64
+        q_len = q.shape[2]
+
+        # === qk 计算 ===
+        qk_idxs = torch.arange(q_len - last_q, q_len, device=q.device)
+        qk = torch.matmul(q[:, :, qk_idxs, :], k.transpose(2, 3)) / math.sqrt(head_dim)
+        qk = qk + attention_mask[:, :, qk_idxs]
+        qk = torch.nn.functional.softmax(qk, dim=-1, dtype=torch.float32)
+
+        # === vertical ===
+        vertical = qk.sum(-2, keepdim=True)
+        vertical[..., :30] = torch.inf
+        vertical_topk = torch.topk(-vertical, q_len - vertical_size, dim=-1).indices
+
+        # === slash ===
+        slash = sum_all_diagonal_matrix(qk)[..., :-last_q + 1]
+        slash[..., -30:] = torch.inf
+        slash_indices = torch.topk(slash, slash_size, dim=-1).indices - (q_len - 1)
+
+        # 构造对角 mask（避免 CPU sparse）
+        slash_mask = torch.zeros((q_len, q_len), device=q.device)
+
+        offsets = slash_indices.reshape(-1)
+
+        valid = (offsets > -q_len) & (offsets < q_len)
+        offsets = offsets[valid]
+
+        for d in offsets.tolist():  # 这里用tolist避免.item()问题
+            length = q_len - abs(d)
+            slash_mask += torch.diag(torch.ones(length, device=q.device), diagonal=d)
+
+        slash_mask = slash_mask.unsqueeze(0).unsqueeze(0)
+
+        # === est_attn ===
+        est_attn = torch.ones_like(attn_weights)
+
+        est_attn.scatter_(3, vertical_topk.expand_as(est_attn[:, :, :, :vertical_topk.shape[-1]]), 0)
+
+        est_attn = est_attn + slash_mask
+        est_attn = (est_attn > 0).float()
+        est_attn = torch.tril(est_attn)
+
+        # === 最终结果 ===
+        attn_weights_x = attn_weights * est_attn
+        pattern_score = (
+            attn_weights_x[:, :, 2500:]
+            .sum(-1)
+            .mean(-1)
+            .squeeze()
+            .float()
+            .detach()
+            .cpu()
+            .numpy()
+        )
+
+        return pattern_score
 
     def stream_llm(vertical_size, slash_size):
         q_len = q.shape[2]

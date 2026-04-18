@@ -22,12 +22,13 @@ done
 # bash search_pattern.sh gradientai/Llama-3-8B-Instruct-262k 160000 -1 minference
 # bash search_pattern.sh /public/home/xiaoxunpeng/Models/Qwen3-8B 40960 -1 minference
 
-
-# python search_pattern.py \
-#     --task longbook_sum_eng \
-#     --model_name_or_path /public/home/xiaoxunpeng/Models/Qwen3-8B \
-#     --data_dir ./data \
-#     --output_dir ./results \
-#     --max_seq_length 40960 \
-#     --rewrite \
-#     --num_eval_examples -1 --topk 1 --starting_layer 0 --attn_type minference
+CUDA_VISIBLE_DEVICES=7 \
+python search_pattern.py \
+    --task longbook_sum_eng \
+    --model_name_or_path /public/home/xiaoxunpeng/Models/Qwen3-8B \
+    --data_dir ./data \
+    --output_dir ./results \
+    --max_seq_length 40960 \
+    --rewrite \
+    --num_eval_examples -1 --topk 1 --starting_layer 0 --attn_type minference \
+    --is_search
