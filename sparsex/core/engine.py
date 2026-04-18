@@ -25,7 +25,7 @@ class InferEngine:
 
         return model, tokenizer
 
-    def chat(self, prompt: str) -> str:
+    def chat(self, prompt: str, max_new_tokens: int = 512) -> str:
 
         messages = [
             {"role": "user", "content": prompt},
@@ -41,13 +41,13 @@ class InferEngine:
             inputs = {k: v.to(self.model.device) for k, v in inputs.items()}
             outputs = self.model.generate(
                 **inputs,
-                max_new_tokens=512,
+                max_new_tokens=max_new_tokens,
             )
         else:
             inputs = inputs.to(self.model.device)
             outputs = self.model.generate(
                 inputs,
-                max_new_tokens=512,
+                max_new_tokens=max_new_tokens,
             )
         
         response = self.tokenizer.decode(

@@ -17,6 +17,12 @@ def parse_args() -> Namespace:
         help='Which task to use. Note that "all" can only be used in `compute_scores.py`.',  # noqa
     )
     p.add_argument(
+        "--config_path",
+        type=str,
+        required=True,
+        help='The path to save pattern config.',
+    )
+    p.add_argument(
         "--data_dir", type=str, default="../data", help="The directory of data."
     )
     p.add_argument(

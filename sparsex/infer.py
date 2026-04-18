@@ -8,7 +8,13 @@ if __name__ == "__main__":
     # print(output)
 
     # /public/home/xiaoxunpeng/Models/Qwen3-8B
-    model_name = "/public/home/xiaoxunpeng/Models/Qwen3-8B"
+    # model_name = "/public/home/xiaoxunpeng/Models/Qwen3-8B"
+    # engine = InferEngine(model_name=model_name, attn_type="minference")
+    # output = engine.chat("介绍一下你自己！")
+    # print(output)
+
+    # /public/home/xiaoxunpeng/Models/Qwen3-4B
+    model_name = "/public/home/xiaoxunpeng/Models/Qwen3-4B"
     engine = InferEngine(model_name=model_name, attn_type="minference")
-    output = engine.chat("介绍一下你自己！")
+    output = engine.chat("介绍一下你自己！", max_new_tokens = 20480)
     print(output)

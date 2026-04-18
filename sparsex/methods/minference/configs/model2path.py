@@ -65,6 +65,9 @@ MODEL2PATH = {
     "Qwen3-8B": os.path.join(
         BASE_DIR, "Qwen3_8B_Think_40k_best_pattern.json"
     ),
+    "Qwen3-4B": os.path.join(
+        BASE_DIR, "Qwen3_4B_Think_40k_best_pattern.json"
+    ),
 }
 
 def get_support_models():

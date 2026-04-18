@@ -1,20 +1,13 @@
 # Copyright (c) 2024-2025 Microsoft
 # Licensed under The MIT License [see LICENSE for details]
 
-from __future__ import annotations
-
-import json
-import os
-from pathlib import Path
 import random
 
 import torch
 from args import parse_args
-from compute_scores import compute_scores
 from eval_utils import (
     DATA_NAME_TO_MAX_NEW_TOKENS,
     create_prompt,
-    get_answer,
     load_data,
 )
 from tqdm import tqdm
@@ -22,7 +15,6 @@ from transformers import (
     AutoTokenizer,
     GenerationConfig,
 )
-from methods.minference import  MInference
 from core.mapping import minference_get_model
 
 def truncate_input(input: list, max_length: int, manner="middle"):
@@ -54,9 +46,7 @@ def get_pred(
     tok: AutoTokenizer,
     input_text: str,
     max_input_length: int,
-    verbose: bool = False,
     generation_config: GenerationConfig = None,
-    attn_type: str = "vllm",
 ) -> str:
     """
     Truncate down to 128k then make inference.
@@ -78,20 +68,9 @@ def get_pred(
 
 def load_model(
     model_name: str,
-    topk: int = -1,
-    starting_layer: int = -1,
-    topk_dims_file_path: str = "",
-    use_sparq: bool = False,
-    attn_type: str = "vllm",
-    max_seq_length: int = None,
-    is_search: bool = False,
-    kv_type: str = "",
-    trust_remote_code: bool = False,
-    kv_cache_cpu: bool = False,
-    kv_cache_cpu_device: str = "cpu",
-    tensor_parallel_size: int = 1,
+    config_path: str
 ):
-    kwargs = {"is_search": True, "config_path": "/home/xiaoxunpeng/workplace/SparseX/sparsex/methods/minference/configs/Qwen3_8B_Think_40k_best_pattern.json"}
+    kwargs = {"is_search": True, "config_path": config_path}
     model, tokenizer = minference_get_model(model_name, kwargs)
     model = model.to("cuda")
 
@@ -99,94 +78,63 @@ def load_model(
 
 if __name__ == "__main__":
     args = parse_args()
-
-    # check_benchmark_availability(args.data_dir)
     model_name = args.model_name_or_path
     max_seq_length = args.max_seq_length
     real_model_name = model_name.split("/")[-1]
     data_name = args.task
+    config_path = args.config_path
+    sample_num = 1
 
-    if "," in data_name:
-        data_names = data_name.split(",")
-    else:
-        data_names = [data_name]
+    # Download Dataset
+    print("Check data ...")
+    # check_benchmark_availability(args.data_dir)
 
     # Model
     print("Load model ...")
-    model, tok = load_model(
+    model, tokenizer = load_model(
         model_name,
-        args.topk,
-        args.starting_layer,
-        args.topk_dims_file_path,
-        args.use_sparq,
-        attn_type=args.attn_type,
-        max_seq_length=max_seq_length,
-        is_search=args.is_search,
-        kv_type=args.kv_type,
-        trust_remote_code=args.trust_remote_code,
-        kv_cache_cpu=args.kv_cache_cpu,
-        kv_cache_cpu_device=args.kv_cache_cpu_device,
-        tensor_parallel_size=args.tensor_parallel_size,
+        config_path
     )
     results = {}
 
-    for data_name in data_names:
-        max_new_tokens = DATA_NAME_TO_MAX_NEW_TOKENS[data_name]
-        if max_new_tokens >= max_seq_length:
-            max_new_tokens = 500
-        
-        generation_config = GenerationConfig(
-            max_new_tokens=max_new_tokens,
-            num_return_sequences=1,
-            do_sample=False,
-            # temperature=0,
-            # top_p=0.95,
-            pad_token_id=tok.pad_token_id,
+    max_new_tokens = DATA_NAME_TO_MAX_NEW_TOKENS[data_name]
+    if max_new_tokens >= max_seq_length:
+        max_new_tokens = 500
+    
+    generation_config = GenerationConfig(
+        max_new_tokens=max_new_tokens,
+        num_return_sequences=1,
+        do_sample=False,
+        pad_token_id=tokenizer.pad_token_id,
+    )
+
+    # Data
+    examples = load_data(data_name, data_dir=args.data_dir)
+
+    print("======== Search Pattern ========")
+    print(f"# sample_num: {sample_num}")
+    print(f"Max new tokens: {max_new_tokens}")
+
+    selected_sample = random.sample(examples, sample_num)
+
+    for i, eg in tqdm(enumerate(selected_sample), total=len(selected_sample), desc=f"Search ..."):
+        input_text = create_prompt(eg, data_name, real_model_name, args.data_dir)
+        print(f"====== Example {i} ======")
+
+        messages = [
+            {"role": "user", "content": input_text},
+        ]
+
+        inputs = tokenizer.apply_chat_template(
+            messages,
+            add_generation_prompt=True, 
+            tokenize=False
         )
 
-        # Data
-        result_dir = Path(args.output_dir, f"{real_model_name}_{args.attn_type}")
-        result_dir.mkdir(exist_ok=True, parents=True)
-        output_path = result_dir / f"prediction_{data_name}.jsonl"
-        examples = load_data(data_name, data_dir=args.data_dir)
-
-        if args.num_eval_examples != -1:
-            num_eval_examples = min(args.num_eval_examples, len(examples))
-            examples = examples[:num_eval_examples]
-
-        preds = []
-        print("==== Evaluation ====")
-        print(f"# examples: {len(examples)}")
-        print(f"Num eval examples: {args.num_eval_examples}")
-        print(f"Verbose: {args.verbose}")
-        print(f"Max new tokens: {max_new_tokens}")
-
-        if os.path.exists(output_path) and not args.rewrite:
-            print(f"Output file {output_path} exists. Loading from file.")
-            compute_scores(output_path, data_name, real_model_name, max_seq_length)
-            with open(output_path) as f:
-                preds = [json.loads(ii) for ii in f.readlines()]
-
-        sample_num = 1
-        selected_sample = random.sample(examples, sample_num)
-
-        for i, eg in tqdm(enumerate(selected_sample), total=len(selected_sample), desc=f"Bench {data_name} ..."):
-            if i < args.start_example_id or i < len(preds):
-                continue
-            input_text = create_prompt(eg, data_name, real_model_name, args.data_dir)
-            ground_truth = get_answer(eg, data_name)
-            print(f"====== Example {i} ======")
-
-            msgs = [dict(role="system", content=input_text)]
-            input_text = tok.apply_chat_template(
-                msgs, add_generation_prompt=True, tokenize=False
-            )
-            pred = get_pred(
-                model,
-                tok,
-                input_text,
-                max_input_length=max_seq_length - max_new_tokens,
-                verbose=args.verbose,
-                generation_config=generation_config,
-                attn_type=args.attn_type,
-            )
+        pred = get_pred(
+            model,
+            tokenizer,
+            inputs,
+            max_input_length=max_seq_length - max_new_tokens,
+            generation_config=generation_config,
+        )
