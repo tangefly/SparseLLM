@@ -9,7 +9,7 @@ from transformers.modeling_flash_attention_utils import _flash_attention_forward
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb, repeat_kv
 
 from ..modules.minference_forward import minference_prefill_forward
-from ..models import qwen2_attn_forward
+from ..models import qwen2_attn_forward, qwen3_attn_forward
 
 PREFILL_MAPPING = {  # None = use flash attention
     "dense": None,
@@ -17,7 +17,8 @@ PREFILL_MAPPING = {  # None = use flash attention
 }
 
 FORWARD_MAPPING = {
-    "qwen2": qwen2_attn_forward
+    "qwen2": qwen2_attn_forward,
+    "qwen3": qwen3_attn_forward
 }
 
 def attn_forward(

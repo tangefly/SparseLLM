@@ -116,63 +116,166 @@ def search_pattern(q, k, head):
     def vertical_and_slash(vertical_size, slash_size):
         last_q = 64
         q_len = q.shape[2]
-        qk_idxs = [ii + q_len for ii in list(range(-last_q, 0, 1))]
-        qk = torch.matmul(q[:,:,qk_idxs,:], k.transpose(2, 3))/ math.sqrt(head_dim) + attention_mask[:,:,qk_idxs]
+
+        # 1. 选取最后 last_q 个 query
+        qk_idxs = torch.arange(q_len - last_q, q_len, device=q.device)
+
+        # 2. attention 计算
+        q_sel = q[:, :, qk_idxs, :]                         # [B, H, 64, D]
+        k_t = k.transpose(2, 3)                             # [B, H, D, N]
+
+        qk = torch.matmul(q_sel, k_t) / math.sqrt(head_dim)
+        qk = qk + attention_mask[:, :, qk_idxs]
+
         qk = torch.nn.functional.softmax(qk, dim=-1, dtype=torch.float32)
+
+        # 3. vertical 选择
         vertical = qk.sum(-2, keepdim=True)
-        vertical[...,:30] = torch.inf
-        vertical_topk = torch.topk(-vertical, q_len - vertical_size, -1).indices
+        vertical[..., :30] = torch.inf
 
-        slash = sum_all_diagonal_matrix(qk)[...,:-last_q + 1]
-        slash[...,-30:] = torch.inf
-        slash_topk = slash
-        slash = torch.topk(slash, slash_size, -1).indices - (q_len - 1)
-        slash = torch.stack([torch.sparse.spdiags(torch.ones(slash_size, q_len), slash.cpu()[0][_], (q_len, q_len)).to_dense() for _ in range(1)]).to(q.device)
+        vertical_topk = torch.topk(
+            -vertical, q_len - vertical_size, dim=-1
+        ).indices  # 保持原逻辑
 
+        # 4. slash 计算
+        slash = sum_all_diagonal_matrix(qk)[..., :-last_q + 1]
+        slash[..., -30:] = torch.inf
+
+        slash = torch.topk(slash, slash_size, dim=-1).indices - (q_len - 1)
+
+        # 5. 构造 slash mask（替代 spdiags + CPU 操作）
+        # offsets: [slash_size]
+        offsets = slash[0]
+
+        rows = torch.arange(q_len, device=q.device).unsqueeze(1)  # [q_len, 1]
+        cols = rows + offsets.unsqueeze(0)                        # [q_len, slash_size]
+
+        valid = (cols >= 0) & (cols < q_len)
+
+        slash_mask = torch.zeros(q_len, q_len, device=q.device)
+        slash_mask[rows.expand_as(cols)[valid], cols[valid]] = 1
+
+        slash_mask = slash_mask.unsqueeze(0).unsqueeze(0)  # 对齐 batch/head
+
+        # 6. 构造估计 attention mask
         est_attn = torch.ones_like(attn_weights)
-        dim = 3
-        est_attn = est_attn.scatter(3, vertical_topk.expand(*est_attn.shape[:dim], vertical_topk.shape[dim], *est_attn.shape[dim + 1 :]), 0)
-        est_attn = est_attn + slash
 
+        # scatter
+        est_attn.scatter_(3, vertical_topk, 0)
+
+        est_attn = est_attn + slash_mask
         est_attn = (est_attn > 0).float()
+
+        # causal mask
         est_attn = torch.tril(est_attn)
+
+        # 7. 应用 mask
         attn_weights_x = attn_weights * est_attn
-        res3 = attn_weights_x[:,:,2500:].sum(-1).mean(-1).squeeze().float().detach().cpu().numpy()
-        return res3
+
+        # 8. 输出
+        pattern_score = (
+            attn_weights_x[:, :, 2500:]
+            .sum(-1)
+            .mean(-1)
+            .squeeze()
+            .float()
+            .detach()
+            .cpu()
+            .numpy()
+        )
+
+        return pattern_score
+
+    
 
     def stream_llm(vertical_size, slash_size):
         q_len = q.shape[2]
+        device = q.device
 
-        mask = torch.triu(torch.tril(torch.ones(q_len, q_len), 0), -slash_size).to(q)
-        mask[:,:vertical_size] = 1
-        mask = mask.unsqueeze(0).unsqueeze(1)
+        i = torch.arange(q_len, device=device)
 
-        est_attn = torch.tril(mask)
-        attn_weights_x = attn_weights * est_attn
-        res3 = attn_weights_x[:,:,2500:].sum(-1).mean(-1).squeeze().float().detach().cpu().numpy()
-        return res3
+        # 构造 band mask（替代 tril+triu）
+        diff = i.unsqueeze(1) - i.unsqueeze(0)
+        mask = (diff <= 0) & (diff >= -slash_size)
+
+        # vertical 全连接列
+        mask[:, :vertical_size] = True
+
+        mask = mask.unsqueeze(0).unsqueeze(0)  # [1,1,N,N]
+
+        # 应用 mask
+        attn_weights_x = attn_weights.masked_fill(~mask, 0)
+
+        pattern_score = (
+            attn_weights_x[:, :, 2500:]
+            .sum(-1)
+            .mean(-1)
+            .squeeze()
+            .float()
+            .detach()
+            .cpu()
+            .numpy()
+        )
+
+        return pattern_score
 
     def block_sparse(topk_ratio, slash_size=None):
-        block_num = (q_len -1) // 32 + 1
-        block_q = torch.zeros(1,1,block_num * 32,head_dim).to(q)
-        block_q[:,:,:q_len] = q
-        block_q = block_q.reshape(1,1,block_num,32,-1).mean(-2)
-        block_k = torch.zeros(1,1,block_num * 32,head_dim).to(k)
-        block_k[:,:,:q_len] = k
-        block_k = block_k.reshape(1,1,block_num,32,-1).mean(-2)
+        device = q.device
+        q_len = q.shape[2]
 
-        qk = torch.matmul(block_q, block_k.transpose(2, 3)) + attention_mask[:,:,:block_num,:block_num]
+        block_size = 32
+        block_num = (q_len + block_size - 1) // block_size
+        pad_len = block_num * block_size
+
+        # 1. padding（避免 zeros + copy）
+        if pad_len > q_len:
+            pad_q = torch.nn.functional.pad(q, (0, 0, 0, pad_len - q_len))
+            pad_k = torch.nn.functional.pad(k, (0, 0, 0, pad_len - q_len))
+        else:
+            pad_q = q
+            pad_k = k
+
+        # 2. block mean ----
+        block_q = pad_q.view(1, 1, block_num, block_size, head_dim).mean(-2)
+        block_k = pad_k.view(1, 1, block_num, block_size, head_dim).mean(-2)
+
+        # 3. block attention
+        qk = torch.matmul(block_q, block_k.transpose(2, 3))
+        qk = qk + attention_mask[:, :, :block_num, :block_num]
+
+        # 4. topk
         est_attn = torch.ones_like(qk)
-        block_topk = torch.topk(-qk, block_num - block_num//topk_ratio, -1).indices
 
-        dim = 3
-        est_attn = est_attn.scatter(3, block_topk.expand(*est_attn.shape[:dim], block_topk.shape[dim], *est_attn.shape[dim + 1 :]), 0)
-        est_attn = est_attn.unsqueeze(3).unsqueeze(-1).repeat(1,1,1,32,1,32).reshape(1,1,block_num * 32, block_num * 32)[...,:q_len,:q_len]
+        block_topk = torch.topk(
+            -qk, block_num - block_num // topk_ratio, dim=-1
+        ).indices
+
+        est_attn.scatter_(3, block_topk, 0)
+
+        # 5. block -> token mask（避免 repeat）
+        # 用 expand 替代 repeat（不实际复制内存）
+        est_attn = est_attn.unsqueeze(3).unsqueeze(-1)  # [1,1,B,1,B,1]
+        est_attn = est_attn.expand(-1, -1, -1, block_size, -1, block_size)
+        est_attn = est_attn.reshape(1, 1, pad_len, pad_len)[..., :q_len, :q_len]
+
+        # 6. causal
         est_attn = torch.tril(est_attn)
 
+        # 7. 应用
         attn_weights_x = attn_weights * est_attn
-        res2 = attn_weights_x[:,:,2500:].sum(-1).mean(-1).squeeze().float().detach().cpu().numpy()
-        return res2
+
+        pattern_score = (
+            attn_weights_x[:, :, 2500:]
+            .sum(-1)
+            .mean(-1)
+            .squeeze()
+            .float()
+            .detach()
+            .cpu()
+            .numpy()
+        )
+
+        return pattern_score
 
     global SEARCH_MASK
     if SEARCH_MASK is None:

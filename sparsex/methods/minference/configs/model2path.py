@@ -62,6 +62,9 @@ MODEL2PATH = {
     "gradientai/Llama-3-70B-Instruct-Gradient-1048k": os.path.join(
         BASE_DIR, "Llama_3_70B_Instruct_262k_kv_out_v32_fit_o_best_pattern.json"
     ),
+    "Qwen3-8B": os.path.join(
+        BASE_DIR, "Qwen3_8B_Think_40k_best_pattern.json"
+    ),
 }
 
 def get_support_models():
