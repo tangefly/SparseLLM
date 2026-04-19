@@ -9,6 +9,7 @@ from eval_utils import (
     DATA_NAME_TO_MAX_NEW_TOKENS,
     create_prompt,
     load_data,
+    check_benchmark_availability
 )
 from tqdm import tqdm
 from transformers import (
@@ -87,7 +88,7 @@ if __name__ == "__main__":
 
     # Download Dataset
     print("Check data ...")
-    # check_benchmark_availability(args.data_dir)
+    check_benchmark_availability(args.data_dir)
 
     # Model
     print("Load model ...")

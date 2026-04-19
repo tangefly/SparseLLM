@@ -31,5 +31,5 @@ python infer.py
 
 | Method                                         | Stage   | Usage |
 | ---------------------------------------------- | ------- | ----- |
-| [MInference](https://arxiv.org/abs/2407.02490) | prefill |       |
+| [MInference](https://arxiv.org/abs/2407.02490) | prefill | [MInference.md](https://github.com/tangefly/SparseX/blob/main/docs/MInference.md)      |
 
