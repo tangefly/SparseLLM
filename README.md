@@ -1,4 +1,6 @@
-## Install
+## Getting Started
+
+### Installation
 
 ```
 # install sparse-attention
@@ -13,11 +15,21 @@ python setup.py install
 
 # install transformers
 pip install transformers
+
+# install sparsex
+pip install -e .
 ```
 
-## Usage
+### Usage
 
 ```
 cd sparsex
 python infer.py
 ```
+
+## Supported Methods
+
+| Method                                         | Stage   | Usage |
+| ---------------------------------------------- | ------- | ----- |
+| [MInference](https://arxiv.org/abs/2407.02490) | prefill |       |
+
