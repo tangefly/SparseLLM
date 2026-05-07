@@ -5,7 +5,7 @@ from argparse import ArgumentParser, Namespace
 
 from eval_utils import DATA_NAME_TO_MAX_NEW_TOKENS
 
-from methods.minference import  MInferenceConfig
+from methods.MInference import  MInferenceConfig
 
 def parse_args() -> Namespace:
     p = ArgumentParser()

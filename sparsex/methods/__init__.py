@@ -1,5 +1,5 @@
-from methods.minference import MInference
-from methods.minference import MInferenceConfig
+from methods.MInference import MInference
+from methods.MInference import MInferenceConfig
 
 __all__ = [
     "MInference",
