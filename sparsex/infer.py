@@ -1,20 +1,53 @@
+import argparse
+
 from core import InferEngine
 
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="InferEngine CLI")
+
+    parser.add_argument(
+        "--model_name",
+        type=str,
+        required=True,
+        help="Path or name of the model",
+    )
+
+    parser.add_argument(
+        "--attn_type",
+        type=str,
+        default="minference",
+        help="Attention type",
+    )
+
+    parser.add_argument(
+        "--max_new_tokens",
+        type=int,
+        default=20480,
+        help="Maximum number of new tokens",
+    )
+
+    parser.add_argument(
+        "--prompt",
+        type=str,
+        default="介绍一下你自己！",
+        help="Input prompt",
+    )
+
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    # Qwen2.5-7B-Instruct
-    # model_name = "/home/xiaoxunpeng/workplace/Models/Qwen2.5-7B-Instruct"
-    # engine = InferEngine(model_name=model_name, attn_type="minference")
-    # output = engine.chat("介绍一下你自己！")
-    # print(output)
+    args = parse_args()
 
-    # /public/home/xiaoxunpeng/Models/Qwen3-8B
-    # model_name = "/public/home/xiaoxunpeng/Models/Qwen3-8B"
-    # engine = InferEngine(model_name=model_name, attn_type="minference")
-    # output = engine.chat("介绍一下你自己！")
-    # print(output)
+    engine = InferEngine(
+        model_name=args.model_name,
+        attn_type=args.attn_type,
+    )
 
-    # /public/home/xiaoxunpeng/Models/Qwen3-4B
-    model_name = "/home/tanger/workspace/models/Qwen3-4B"
-    engine = InferEngine(model_name=model_name, attn_type="minference")
-    output = engine.chat("介绍一下你自己！", max_new_tokens = 20480)
+    output = engine.chat(
+        args.prompt,
+        max_new_tokens=args.max_new_tokens,
+    )
+
     print(output)
