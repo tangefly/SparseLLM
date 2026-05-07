@@ -24,7 +24,10 @@ pip install -e .
 
 ```
 cd sparsex
-python infer.py
+python infer.py \
+    --model_name /home/tanger/workspace/models/Qwen3-4B \
+    --attn_type minference \
+    --max_new_tokens 20480
 ```
 
 ## Supported Methods
